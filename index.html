@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wielofunkcyjny Odtwarzacz YT - Pro</title>
+  <style>
+    :root {
+      --bg: #020617;
+      --panel: #020617;
+      --accent: #38bdf8;
+      --text: #e5e7eb;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px;
+    }
+
+    h1 {
+      font-size: 1.3rem;
+      margin: 6px 0 10px;
+      color: var(--accent);
+    }
+
+    /* Początkowy stan blokady aplikacji */
+    .app {
+      width: 100%;
+      max-width: 1000px;
+      background: var(--panel);
+      border-radius: 16px;
+      padding: 12px;
+      box-shadow: 0 20px 40px rgba(0,0,0,.4);
+      opacity: 0.5; 
+      pointer-events: none;
+      transition: opacity 0.5s ease;
+    }
+
+    /* Stan po załadowaniu API */
+    .app.ready {
+      opacity: 1;
+      pointer-events: all;
+    }
+
+    .input-row, .search-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    input, select {
+      flex: 1;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #1f2933;
+      background: #020617;
+      color: var(--text);
+    }
+
+    button {
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #1f2933;
+      cursor: pointer;
+      background: #020617;
+      color: var(--text);
+    }
+
+    button:hover { border-color: var(--accent); }
+
+    .player-wrapper {
+      position: relative;
+      width: 100%;
+      padding-top: 56.25%;
+      background: black;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .mini-player {
+      position: fixed;
+      bottom: 10px;
+      right: 10px;
+      width: 320px;
+      height: 180px;
+      padding-top: 0;
+      z-index: 9999;
+      box-shadow: 0 10px 30px rgba(0,0,0,.6);
+    }
+
+    .audio-only iframe {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #player {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    .controls {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .info, .hint {
+      margin-top: 8px;
+      font-size: .85rem;
+      color: var(--muted);
+    }
+
+    .results, .playlist {
+      margin-top: 10px;
+      max-height: 200px;
+      overflow: auto;
+      border: 1px solid #1f2933;
+      border-radius: 10px;
+    }
+
+    .item {
+      padding: 8px;
+      border-bottom: 1px solid #1f2933;
+      cursor: pointer;
+    }
+
+    .item:hover { background: #0b1220; }
+
+    .minimal .input-row,
+    .minimal .search-row,
+    .minimal .results,
+    .minimal .playlist,
+    .minimal .info,
+    .minimal .hint {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <h1>Wielofunkcyjny odtwarzacz YouTube</h1>
+
+  <div class="app" id="app">
+    <div class="input-row">
+      <input id="videoInput" placeholder="Wklej URL lub ID filmu" />
+      <button onclick="loadVideo()">▶ Odtwórz</button>
+      <button onclick="saveToPlaylist()">+ Playlista</button>
+    </div>
+
+    <div class="search-row">
+      <input id="searchInput" placeholder="Szukaj na YouTube" />
+      <button onclick="searchYT()">🔎 Szukaj</button>
+    </div>
+
+    <div id="statusIndicator" style="font-size: 0.7rem; color: var(--accent); margin-bottom: 5px;">Inicjalizacja odtwarzacza...</div>
+
+    <div class="results" id="results"></div>
+
+    <div class="player-wrapper" id="playerWrapper">
+      <div id="player"></div>
+    </div>
+
+    <div class="controls">
+      <button onclick="safeCall('playVideo')">Play</button>
+      <button onclick="safeCall('pauseVideo')">Pause</button>
+      <button onclick="safeCall('stopVideo')">Stop</button>
+
+      <button onclick="seekRelative(-10)">-10s</button>
+      <button onclick="seekRelative(10)">+10s</button>
+
+      <select id="speedSelect" onchange="setSpeed()">
+        <option value="0.5">0.5×</option>
+        <option value="0.75">0.75×</option>
+        <option value="1" selected>1×</option>
+        <option value="1.25">1.25×</option>
+        <option value="1.5">1.5×</option>
+        <option value="2">2×</option>
+      </select>
+
+      <button onclick="toggleLoop()">Pętla</button>
+      <button onclick="toggleAudioOnly()">Audio only</button>
+      <button onclick="toggleMiniPlayer()">Mini player</button>
+      <button onclick="toggleMinimal()">Minimal</button>
+    </div>
+
+    <div class="playlist" id="playlist"></div>
+    <div class="info">Odtwarzanie w tle działa po przełączeniu karty.</div>
+    <div class="hint">
+      Skróty: Spacja play/pause • ← → przewijanie • ↑ ↓ głośność • M mini • A audio • L loop
+    </div>
+  </div>
+
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script>
+    const API_KEY = "AIzaSyDpyjJvp4RFsIkHKxavyUDlE1AxVw3ZQvo";
+
+    let player;
+    let loopEnabled = false;
+    let lastVideoId = 'dQw4w9WgXcQ';
+    let saveInterval;
+    let isPlayerReady = false;
+
+    function onYouTubeIframeAPIReady() {
+      player = new YT.Player('player', {
+        videoId: lastVideoId,
+        playerVars: {
+          autoplay: 0,
+          controls: 1,
+          rel: 0,
+          modestbranding: 1,
+          enablejsapi: 1,
+          origin: window.location.origin
+        },
+        events: {
+          onReady: (event) => {
+            isPlayerReady = true;
+            document.getElementById('app').classList.add('ready');
+            document.getElementById('statusIndicator').textContent = "Odtwarzacz gotowy";
+            restorePosition();
+          },
+          onStateChange: onPlayerStateChange,
+          onError: onPlayerError
+        }
+      });
+    }
+
+    // Bezpieczne wywoływanie metod playera
+    function safeCall(method, ...args) {
+      if (isPlayerReady && player && typeof player[method] === 'function') {
+        player[method](...args);
+      }
+    }
+
+    function seekRelative(seconds) {
+      if (isPlayerReady) {
+        const currentTime = player.getCurrentTime();
+        player.seekTo(currentTime + seconds, true);
+      }
+    }
+
+    function loadVideo(idParam) {
+      if (!isPlayerReady) return;
+      
+      const input = idParam || document.getElementById('videoInput').value.trim();
+      const id = extractVideoId(input);
+      if (!id) return alert('Niepoprawny link');
+
+      lastVideoId = id;
+      safeCall('loadVideoById', id);
+      startSaving();
+    }
+
+    function onPlayerError(e) {
+      alert("Błąd YouTube: " + e.data);
+    }
+
+    function extractVideoId(url) {
+      const regex = /(?:v=|youtu\.be\/|embed\/)([a-zA-Z0-9_-]{11})/;
+      const match = url.match(regex);
+      return (match && match[1]) ? match[1] : (url.length === 11 ? url : '');
+    }
+
+    function setSpeed() {
+      const speed = parseFloat(document.getElementById('speedSelect').value);
+      safeCall('setPlaybackRate', speed);
+    }
+
+    function toggleLoop() { loopEnabled = !loopEnabled; }
+
+    function onPlayerStateChange(e) {
+      if (e.data === YT.PlayerState.ENDED && loopEnabled) {
+        player.playVideo();
+      }
+    }
+
+    function startSaving() {
+      clearInterval(saveInterval);
+      saveInterval = setInterval(() => {
+        if (isPlayerReady && lastVideoId) {
+          localStorage.setItem('yt-pos-' + lastVideoId, player.getCurrentTime());
+        }
+      }, 2000);
+    }
+
+    function restorePosition() {
+      const t = localStorage.getItem('yt-pos-' + lastVideoId);
+      if (t) player.seekTo(parseFloat(t), true);
+    }
+
+    async function searchYT() {
+      const q = document.getElementById('searchInput').value;
+      if (!q) return;
+
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=10&q=${encodeURIComponent(q)}&key=${API_KEY}`;
+      try {
+        const res = await fetch(url);
+        const data = await res.json();
+        const box = document.getElementById('results');
+        box.innerHTML = '';
+
+        data.items.forEach(v => {
+          const div = document.createElement('div');
+          div.className = 'item';
+          div.textContent = v.snippet.title;
+          div.onclick = () => loadVideo(v.id.videoId);
+          box.appendChild(div);
+        });
+      } catch(e) { console.error("Search error", e); }
+    }
+
+    function saveToPlaylist() {
+      if (!lastVideoId) return;
+      const list = JSON.parse(localStorage.getItem('yt-playlist') || '[]');
+      if (!list.includes(lastVideoId)) list.push(lastVideoId);
+      localStorage.setItem('yt-playlist', JSON.stringify(list));
+      renderPlaylist();
+    }
+
+    function renderPlaylist() {
+      const list = JSON.parse(localStorage.getItem('yt-playlist') || '[]');
+      const box = document.getElementById('playlist');
+      box.innerHTML = '';
+      list.forEach(id => {
+        const div = document.createElement('div');
+        div.className = 'item';
+        div.textContent = id;
+        div.onclick = () => loadVideo(id);
+        box.appendChild(div);
+      });
+    }
+
+    document.addEventListener('keydown', e => {
+      if (!isPlayerReady || e.target.tagName === 'INPUT') return;
+      switch (e.code) {
+        case 'Space': e.preventDefault(); 
+          player.getPlayerState() === 1 ? player.pauseVideo() : player.playVideo(); break;
+        case 'ArrowRight': seekRelative(5); break;
+        case 'ArrowLeft': seekRelative(-5); break;
+        case 'ArrowUp': player.setVolume(Math.min(player.getVolume()+5,100)); break;
+        case 'ArrowDown': player.setVolume(Math.max(player.getVolume()-5,0)); break;
+        case 'KeyM': toggleMiniPlayer(); break;
+        case 'KeyA': toggleAudioOnly(); break;
+        case 'KeyL': toggleLoop(); break;
+      }
+    });
+
+    function toggleAudioOnly() { document.getElementById('playerWrapper').classList.toggle('audio-only'); }
+    function toggleMiniPlayer() { document.getElementById('playerWrapper').classList.toggle('mini-player'); }
+    function toggleMinimal() { document.getElementById('app').classList.toggle('minimal'); }
+
+    renderPlaylist();
+  </script>
+</body>
+</html>
